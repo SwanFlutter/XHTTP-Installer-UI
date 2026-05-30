@@ -1,9 +1,5 @@
 <div align="center">
 
-<a href="https://t.me/avaco_cloud">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0a1a1f,50:00d97e,100:0a1a1f&height=220&section=header&text=XHTTP%20Installer&fontSize=70&fontColor=0a1a1f&fontAlignY=38&fontFamily=PT+Serif&desc=by%20avaco_cloud%20%E2%80%A2%20VLESS%20%2B%20XHTTP%20%2B%20TLS&descSize=20&descAlignY=62&animation=fadeIn" alt="XHTTP Installer" width="100%" />
-</a>
-
 <br/>
 
 ### 🌐 نصب خودکار پروکسی با Relay روی Vercel یا Netlify
