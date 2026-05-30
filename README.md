@@ -594,49 +594,4 @@ tail -f /tmp/xhttp-install.log
 
 <br>
 
----
-
-<div align="center">
-
-## 💖 حمایت مالی
-
-اگه این پروژه بهت کمک کرد و دوست داری حمایت کنی، می‌تونی با ارز دیجیتال دونیت کنی:
-
-<a href="https://nowpayments.io/donation?api_key=53edc3b4-8a65-451a-9ca9-67c30519c7a5" target="_blank" rel="noreferrer noopener">
-  <img src="https://nowpayments.io/images/embeds/donation-button-white.svg" alt="Cryptocurrency & Bitcoin donation button by NOWPayments" />
-</a>
-
-<br/><br/>
-
----
-
-## 🙏 تشکر و قدردانی
-
-از این عزیزان بابت الهام و کمک‌هاشون سپاسگزارم:
-
-<table>
-<tr>
-<td align="center">
-<a href="https://github.com/amirshaker000">
-<img src="https://github.com/amirshaker000.png" width="80" alt="amirshaker000" /><br/>
-<b>@amirshaker000</b>
-</a>
-</td>
-<td align="center">
-<a href="https://github.com/B3hnamR">
-<img src="https://github.com/B3hnamR.png" width="80" alt="B3hnamR" /><br/>
-<b>@B3hnamR</b>
-</a>
-</td>
-</tr>
-</table>
-
-<br/>
-
----
-
-<br>
-
-Made with ❤️ by [@avaco_cloud](https://t.me/avaco_cloud)
-
 </div>
