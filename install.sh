@@ -9,6 +9,9 @@
 
 set -euo pipefail
 
+# Disable git interactive prompts to prevent username/password requests
+export GIT_TERMINAL_PROMPT=0
+
 readonly AVC_BUILD_ID="avc-7f3a92e1-2025-avacocloud"
 export AVC_BUILD_ID
 
