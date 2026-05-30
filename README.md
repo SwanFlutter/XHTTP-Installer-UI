@@ -29,7 +29,7 @@
 </div>
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer-UI/main/install.sh)
 ```
 
 <div align="center">
@@ -311,11 +311,11 @@ https://app.netlify.com/user/applications#personal-access-tokens
 SSH بزن به سرور و این یه خط رو اجرا کن:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer-UI/main/install.sh)
 ```
 
 > [!TIP]
-> این دستور خودش `git` رو نصب می‌کنه، ریپو رو clone می‌کنه توی `/root/XHTTP-Installer` و `Deploy-Ubuntu.sh` رو اجرا می‌کنه.
+> این دستور خودش `git` رو نصب می‌کنه، ریپو رو clone می‌کنه توی `/root/XHTTP-Installer-UI` و `Deploy-Ubuntu.sh` رو اجرا می‌کنه.
 
 <details>
 <summary><b>روش‌های جایگزین</b></summary>
@@ -324,16 +324,16 @@ bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer/
 
 **با git (دستی):**
 ```bash
-git clone https://github.com/SwanFlutter/XHTTP-Installer.git /root/XHTTP-Installer
-cd /root/XHTTP-Installer
+git clone https://github.com/SwanFlutter/XHTTP-Installer-UI.git /root/XHTTP-Installer-UI
+cd /root/XHTTP-Installer-UI
 sudo bash Deploy-Ubuntu.sh
 ```
 
 **با zip (آفلاین):**
 ```bash
-scp XHTTP-Installer.zip root@SERVER_IP:/root/
+scp XHTTP-Installer-UI.zip root@SERVER_IP:/root/
 ssh root@SERVER_IP
-cd /root && unzip XHTTP-Installer.zip && sudo bash Deploy-Ubuntu.sh
+cd /root && unzip XHTTP-Installer-UI.zip && sudo bash Deploy-Ubuntu.sh
 ```
 
 </details>
@@ -584,7 +584,7 @@ tail -f /tmp/xhttp-install.log
 > 
 > ❗ ولی **هر کپی، fork یا توزیع مجدد** باید موارد زیر رو نگه داره:
 > - 📌 نوتیس کپی‌رایت اصلی (`Copyright © 2025 avaco_cloud`)
-> - 📌 لینک به ریپو اصلی: https://github.com/SwanFlutter/XHTTP-Installer
+> - 📌 لینک به ریپو اصلی: https://github.com/SwanFlutter/XHTTP-Installer-UI
 > - 📌 اشاره به [@avaco_cloud](https://t.me/avaco_cloud) به‌عنوان نویسنده اصلی
 > - 📌 فایل `LICENSE` بدون تغییر
 > 

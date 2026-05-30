@@ -33,7 +33,7 @@
 </div>
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer-UI/main/install.sh)
 ```
 
 <div align="center">
@@ -298,11 +298,11 @@ https://app.netlify.com/user/applications#personal-access-tokens
 SSH into your server and run:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer-UI/main/install.sh)
 ```
 
 > [!TIP]
-> This installs `git`, clones the repo into `/root/XHTTP-Installer`, and runs `Deploy-Ubuntu.sh` for you.
+> This installs `git`, clones the repo into `/root/XHTTP-Installer-UI`, and runs `Deploy-Ubuntu.sh` for you.
 
 <details>
 <summary><b>Alternative methods</b></summary>
@@ -311,16 +311,16 @@ bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer/
 
 **Manual git clone:**
 ```bash
-git clone https://github.com/SwanFlutter/XHTTP-Installer.git /root/XHTTP-Installer
-cd /root/XHTTP-Installer
+git clone https://github.com/SwanFlutter/XHTTP-Installer-UI.git /root/XHTTP-Installer-UI
+cd /root/XHTTP-Installer-UI
 sudo bash Deploy-Ubuntu.sh
 ```
 
 **Offline zip:**
 ```bash
-scp XHTTP-Installer.zip root@SERVER_IP:/root/
+scp XHTTP-Installer-UI.zip root@SERVER_IP:/root/
 ssh root@SERVER_IP
-cd /root && unzip XHTTP-Installer.zip && sudo bash Deploy-Ubuntu.sh
+cd /root && unzip XHTTP-Installer-UI.zip && sudo bash Deploy-Ubuntu.sh
 ```
 
 </details>
@@ -508,7 +508,7 @@ This project is licensed under the **[GNU GPL-3.0](LICENSE)**.
 > 
 > ❗ However, **any copy, fork, or redistribution** MUST preserve:
 > - 📌 The original copyright notice (`Copyright © 2025 avaco_cloud`)
-> - 📌 A link to the original repo: https://github.com/SwanFlutter/XHTTP-Installer
+> - 📌 A link to the original repo: https://github.com/SwanFlutter/XHTTP-Installer-UI
 > - 📌 Attribution to [@avaco_cloud](https://t.me/avaco_cloud) as the original author
 > - 📌 The `LICENSE` file unchanged
 > 

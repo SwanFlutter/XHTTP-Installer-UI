@@ -4,7 +4,7 @@
 #  Ubuntu Server | VLESS+XHTTP Auto-Installer
 # -------------------------------------------------------------
 #  Copyright (C) 2025 avaco_cloud
-#  Repository: https://github.com/SwanFlutter/XHTTP-Installer
+#  Repository: https://github.com/SwanFlutter/XHTTP-Installer-UI
 #  Author:     @avaco_cloud (https://t.me/avaco_cloud)
 #
 #  Licensed under the GNU General Public License v3.0 (GPL-3.0).
@@ -42,7 +42,7 @@ drain_process_substitution_source() {
 # Auto-download the full repo into /opt/xhttp-installer and re-exec from there.
 if [[ -z "$SCRIPT_DIR" || ! -d "${SCRIPT_DIR}/deploy" ]]; then
   REPO_DIR="/opt/xhttp-installer"
-  REPO_URL="https://github.com/SwanFlutter/XHTTP-Installer.git"
+  REPO_URL="https://github.com/SwanFlutter/XHTTP-Installer-UI.git"
   echo ">> Detected remote-piped run — fetching full repo to ${REPO_DIR}..."
   if [[ ! -d "$REPO_DIR/.git" ]]; then
     if command -v git >/dev/null 2>&1; then
@@ -2856,7 +2856,7 @@ _update_script() {
   read -rp "  Continue? [y/N]: " yn
   case "${yn,,}" in y|yes) ;; *) return ;; esac
 
-  local TARGET_DIR="/root/XHTTP-Installer"
+  local TARGET_DIR="/root/XHTTP-Installer-UI"
   if [[ -d "$TARGET_DIR/.git" ]]; then
     echo -e "  ${C_CYAN}Pulling latest from GitHub...${C_RESET}"
     git -C "$TARGET_DIR" fetch --depth=1 origin main 2>&1 | tail -5
@@ -2864,7 +2864,7 @@ _update_script() {
   else
     echo -e "  ${C_YELLOW}No existing checkout — cloning fresh...${C_RESET}"
     git clone --depth=1 --branch main \
-      "https://github.com/SwanFlutter/XHTTP-Installer.git" "$TARGET_DIR" 2>&1 | tail -5
+      "https://github.com/SwanFlutter/XHTTP-Installer-UI.git" "$TARGET_DIR" 2>&1 | tail -5
   fi
 
   echo ""

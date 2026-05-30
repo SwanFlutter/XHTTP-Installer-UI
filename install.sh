@@ -2,18 +2,18 @@
 # =============================================================
 #  XHTTP Installer — Bootstrap
 #  Copyright (C) 2025 avaco_cloud
-#  Repository: https://github.com/SwanFlutter/XHTTP-Installer
+#  Repository: https://github.com/SwanFlutter/XHTTP-Installer-UI
 #  Licensed under GPL-3.0. See LICENSE file.
 # =============================================================
-# Usage: bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer/main/install.sh)
+# Usage: bash <(curl -fsSL https://raw.githubusercontent.com/SwanFlutter/XHTTP-Installer-UI/main/install.sh)
 
 set -euo pipefail
 
 readonly AVC_BUILD_ID="avc-7f3a92e1-2025-avacocloud"
 export AVC_BUILD_ID
 
-REPO_URL="https://github.com/SwanFlutter/XHTTP-Installer.git"
-TARGET_DIR="/root/XHTTP-Installer"
+REPO_URL="https://github.com/SwanFlutter/XHTTP-Installer-UI.git"
+TARGET_DIR="/root/XHTTP-Installer-UI"
 BRANCH="main"
 
 C_CYAN="\033[1;36m"; C_GREEN="\033[1;32m"; C_YELLOW="\033[1;33m"
