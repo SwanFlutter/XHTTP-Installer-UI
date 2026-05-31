@@ -951,9 +951,48 @@ phase4b_configure_xray() {
 
   local XRAY_CFG="/usr/local/etc/xray/config.json"
 
-  # ── Generate UUID ────────────────────────────────────────
+  # ── Generate UUIDs for multiple users with data limits ────────────────────────────────────────
   INBOUND_UUID=$(uuidgen | tr '[:upper:]' '[:lower:]')
-  info "Generated UUID: ${INBOUND_UUID}"
+  info "Generated main UUID: ${INBOUND_UUID}"
+
+  # Create additional users with data limits
+  local USERS_DIR="/etc/xhttp-users"
+  mkdir -p "$USERS_DIR"
+  chmod 700 "$USERS_DIR"
+
+  # Default users with different data limits (in GB)
+  declare -A USER_LIMITS=(
+    ["user_10gb"]="10"
+    ["user_50gb"]="50"
+    ["user_100gb"]="100"
+    ["user_unlimited"]="0"
+  )
+
+  local USER_CONFIGS=""
+  for user in "${!USER_LIMITS[@]}"; do
+    local user_uuid=$(uuidgen | tr '[:upper:]' '[:lower:]')
+    local limit_gb="${USER_LIMITS[$user]}"
+    local limit_bytes=$((limit_gb * 1024 * 1024 * 1024))
+
+    # Save user info
+    cat > "${USERS_DIR}/${user}.json" <<USERCFG
+{
+  "name": "${user}",
+  "uuid": "${user_uuid}",
+  "limit_gb": ${limit_gb},
+  "limit_bytes": ${limit_bytes},
+  "used_bytes": 0,
+  "created_at": "$(date -Iseconds)"
+}
+USERCFG
+    chmod 600 "${USERS_DIR}/${user}.json"
+
+    # Add to client configs array
+    if [[ -n "$USER_CONFIGS" ]]; then
+      USER_CONFIGS="${USER_CONFIGS},"
+    fi
+    USER_CONFIGS="${USER_CONFIGS}{\"id\":\"${user_uuid}\",\"flow\":\"\",\"email\":\"${user}@xhttp.local\"}"
+  done
 
   # ── Backup old config ────────────────────────────────────
   [[ -f "$XRAY_CFG" ]] && cp "$XRAY_CFG" "${XRAY_CFG}.bak" 2>/dev/null || true
@@ -1011,6 +1050,30 @@ phase4b_configure_xray() {
     "access": "/var/log/xray/access.log",
     "error": "/var/log/xray/error.log"
   },
+  "policy": {
+    "levels": {
+      "0": {
+        "handshake": 4,
+        "connIdle": 300,
+        "uplinkOnly": 2,
+        "downlinkOnly": 5,
+        "bufferSize": 10240,
+        "statsUserUplink": true,
+        "statsUserDownlink": true
+      }
+    },
+    "system": {
+      "statsInboundUplink": true,
+      "statsInboundDownlink": true,
+      "statsOutboundUplink": true,
+      "statsOutboundDownlink": true
+    }
+  },
+  "stats": {},
+  "api": {
+    "tag": "api",
+    "services": ["StatsService"]
+  },
   "inbounds": [
     {
       "tag": "xhttp-in",
@@ -1019,7 +1082,8 @@ phase4b_configure_xray() {
       "protocol": "vless",
       "settings": {
         "clients": [
-          { "id": "${INBOUND_UUID}", "flow": "" }
+          { "id": "${INBOUND_UUID}", "flow": "", "email": "admin@xhttp.local" },
+          ${USER_CONFIGS}
         ],
         "decryption": "none"
       },
@@ -1042,12 +1106,31 @@ phase4b_configure_xray() {
           "xPaddingBytes": "${XPADDING}"${XHTTP_EXTRA_BLOCK}
         }
       }
+    },
+    {
+      "tag": "api",
+      "listen": "127.0.0.1",
+      "port": 10085,
+      "protocol": "dokodemo-door",
+      "settings": {
+        "address": "127.0.0.1"
+      }
     }
   ],
   "outbounds": [
     { "protocol": "freedom", "tag": "direct" },
     { "protocol": "blackhole", "tag": "blocked" }
-  ]
+  ],
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {
+        "type": "field",
+        "inboundTag": ["api"],
+        "outboundTag": "api"
+      }
+    ]
+  }
 }
 XRAYCFG
 
@@ -2648,6 +2731,10 @@ phase6_summary() {
   echo -e "  ${C_WHITE}Type ${C_YELLOW}xhttp${C_WHITE} anytime to open the panel${C_RESET}"
   echo -e "  ${C_GRAY}    (view config, restart xray, renew SSL, view logs, uninstall, …)${C_RESET}"
   echo ""
+  echo -e "  ${C_CYAN}── User Management UI ──${C_RESET}"
+  echo -e "  ${C_WHITE}Web interface available at:${C_RESET} ${C_CYAN}http://${SERVER_IP}:8080${C_RESET}"
+  echo -e "  ${C_GRAY}    (manage multiple users with data limits, copy links, view QR codes)${C_RESET}"
+  echo ""
 
   echo -e "  ${C_GRAY}Full install log saved to: ${LOG_FILE}${C_RESET}"
   echo -e "${C_GREEN}  ══════════════════════════════════════════════════════════${C_RESET}"
@@ -2665,6 +2752,256 @@ phase7_install_panel() {
   local STATE_FILE="${STATE_DIR}/info.env"
   mkdir -p "$STATE_DIR"
   chmod 700 "$STATE_DIR"
+
+  # ── Install User Management UI ───────────────────────────────
+  info "Installing User Management UI service..."
+  
+  # Copy the Python script
+  local UI_SCRIPT="/usr/local/bin/xhttp-ui.py"
+  if [[ -f "${SCRIPT_DIR}/deploy/vercel/api/users.py" ]]; then
+    cp "${SCRIPT_DIR}/deploy/vercel/api/users.py" "$UI_SCRIPT"
+  else
+    # Fallback: create the script inline
+    cat > "$UI_SCRIPT" <<'PYSCRIPT'
+#!/usr/bin/env python3
+import json
+import os
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+from socketserver import ThreadingMixIn
+import urllib.parse
+
+USERS_DIR = "/etc/xhttp-users"
+STATE_FILE = "/etc/xhttp-installer/info.env"
+
+class UserManagementHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/' or self.path == '/index.html':
+            self.serve_ui()
+        elif self.path == '/api/users':
+            self.serve_users()
+        elif self.path.startswith('/api/link/'):
+            self.serve_link()
+        else:
+            self.send_error(404)
+    
+    def serve_ui(self):
+        html = """<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>XHTTP User Management</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); min-height: 100vh; color: #fff; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        h1 { text-align: center; margin-bottom: 30px; font-size: 2em; color: #00d4ff; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .stat-card { background: rgba(255,255,255,0.1); padding: 20px; border-radius: 10px; text-align: center; }
+        .stat-value { font-size: 2em; color: #00d4ff; font-weight: bold; }
+        .stat-label { color: #aaa; margin-top: 5px; }
+        .users-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+        .user-card { background: rgba(255,255,255,0.1); padding: 20px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); }
+        .user-name { font-size: 1.3em; color: #00d4ff; margin-bottom: 10px; }
+        .user-uuid { font-family: monospace; font-size: 0.9em; color: #aaa; word-break: break-all; margin-bottom: 10px; }
+        .user-limit { margin-bottom: 10px; }
+        .limit-bar { height: 10px; background: rgba(255,255,255,0.2); border-radius: 5px; overflow: hidden; margin-top: 5px; }
+        .limit-fill { height: 100%; background: linear-gradient(90deg, #00d4ff, #00ff88); transition: width 0.3s; }
+        .btn { display: inline-block; padding: 10px 20px; background: #00d4ff; color: #1a1a2e; text-decoration: none; border-radius: 5px; margin-top: 10px; cursor: pointer; border: none; font-size: 1em; }
+        .btn:hover { background: #00ff88; }
+        .btn-copy { background: #ff6b6b; color: #fff; }
+        .btn-copy:hover { background: #ff8787; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 XHTTP User Management</h1>
+        <div class="stats">
+            <div class="stat-card"><div class="stat-value" id="total-users">0</div><div class="stat-label">Total Users</div></div>
+            <div class="stat-card"><div class="stat-value" id="total-limit">0 GB</div><div class="stat-label">Total Limit</div></div>
+            <div class="stat-card"><div class="stat-value" id="total-used">0 GB</div><div class="stat-label">Total Used</div></div>
+        </div>
+        <div class="users-grid" id="users-grid"></div>
+    </div>
+    <script>
+        async function loadUsers() {
+            const response = await fetch('/api/users');
+            const data = await response.json();
+            document.getElementById('total-users').textContent = data.total_users;
+            document.getElementById('total-limit').textContent = data.total_limit_gb + ' GB';
+            document.getElementById('total-used').textContent = data.total_used_gb.toFixed(2) + ' GB';
+            const grid = document.getElementById('users-grid');
+            grid.innerHTML = '';
+            data.users.forEach(user => {
+                const usedPercent = user.limit_gb > 0 ? (user.used_gb / user.limit_gb * 100) : 0;
+                const card = document.createElement('div');
+                card.className = 'user-card';
+                card.innerHTML = `<div class="user-name">${user.name}</div><div class="user-uuid">${user.uuid}</div><div class="user-limit"><div>Used: ${user.used_gb.toFixed(2)} GB / ${user.limit_gb} GB</div><div class="limit-bar"><div class="limit-fill" style="width: ${usedPercent}%"></div></div></div><button class="btn" onclick="copyLink('${user.uuid}', '${user.name}')">📋 Copy Link</button><button class="btn btn-copy" onclick="showQr('${user.uuid}', '${user.name}')">📱 Show QR</button>`;
+                grid.appendChild(card);
+            });
+        }
+        async function copyLink(uuid, name) {
+            const response = await fetch(`/api/link/${uuid}`);
+            const data = await response.json();
+            await navigator.clipboard.writeText(data.link);
+            alert('Link copied for ' + name);
+        }
+        async function showQr(uuid, name) {
+            const response = await fetch(`/api/link/${uuid}`);
+            const data = await response.json();
+            const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(data.link)}`;
+            window.open(qrUrl, '_blank');
+        }
+        loadUsers();
+        setInterval(loadUsers, 30000);
+    </script>
+</body>
+</html>"""
+        self.send_response(200)
+        self.send_header('Content-type', 'text/html; charset=utf-8')
+        self.end_headers()
+        self.wfile.write(html.encode('utf-8'))
+    
+    def serve_users(self):
+        users = []
+        total_limit = 0
+        total_used = 0
+        if os.path.exists(USERS_DIR):
+            for filename in os.listdir(USERS_DIR):
+                if filename.endswith('.json'):
+                    with open(os.path.join(USERS_DIR, filename)) as f:
+                        user = json.load(f)
+                        users.append(user)
+                        total_limit += user['limit_gb']
+                        total_used += user['used_bytes'] / (1024**3)
+        if os.path.exists(STATE_FILE):
+            with open(STATE_FILE) as f:
+                for line in f:
+                    if line.startswith('INBOUND_UUID='):
+                        admin_uuid = line.split('=')[1].strip().strip('"')
+                        users.insert(0, {'name': 'admin', 'uuid': admin_uuid, 'limit_gb': 0, 'limit_bytes': 0, 'used_bytes': 0, 'used_gb': 0})
+                        break
+        response = {'total_users': len(users), 'total_limit_gb': total_limit, 'total_used_gb': total_used, 'users': users}
+        self.send_response(200)
+        self.send_header('Content-type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps(response).encode())
+    
+    def serve_link(self):
+        uuid = self.path.split('/')[-1]
+        if not os.path.exists(STATE_FILE):
+            self.send_error(404)
+            return
+        state = {}
+        with open(STATE_FILE) as f:
+            for line in f:
+                if '=' in line:
+                    key, value = line.split('=', 1)
+                    state[key.strip()] = value.strip().strip('"')
+        vercel_host = state.get('VERCEL_HOST', '')
+        public_path = state.get('PUBLIC_PATH', '/api')
+        platform = state.get('CFG_PLATFORM', 'vercel')
+        xpadding = state.get('XPADDING', '100-1000')
+        encoded_path = urllib.parse.quote(public_path, safe='')
+        extra_json = f'{{"xPaddingBytes":"{xpadding}"}}'
+        encoded_extra = urllib.parse.quote(extra_json, safe='')
+        link = f"vless://{uuid}@{vercel_host}:443?encryption=none&security=tls&sni={vercel_host}&fp=chrome&alpn=h2%2Chttp%2F1.1&insecure=0&allowInsecure=0&type=xhttp&host={vercel_host}&path={encoded_path}&mode=auto&extra={encoded_extra}#XHTTP-{platform}"
+        response = {'link': link}
+        self.send_response(200)
+        self.send_header('Content-type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps(response).encode())
+
+class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
+    daemon_threads = True
+
+if __name__ == '__main__':
+    server = ThreadedHTTPServer(('0.0.0.0', 8080), UserManagementHandler)
+    print('User Management UI running on http://0.0.0.0:8080')
+    server.serve_forever()
+PYSCRIPT
+  fi
+  
+  chmod +x "$UI_SCRIPT"
+  
+  # Create systemd service
+  cat > /etc/systemd/system/xhttp-ui.service <<'SVCCFG'
+[Unit]
+Description=XHTTP User Management UI
+After=network.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/python3 /usr/local/bin/xhttp-ui.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+SVCCFG
+  
+  systemctl daemon-reload
+  systemctl enable xhttp-ui
+  systemctl start xhttp-ui
+  ok "User Management UI service installed and started on port 8080"
+  
+  # Install stats tracker
+  info "Installing stats tracker for data usage monitoring..."
+  local STATS_SCRIPT="/usr/local/bin/xhttp-stats.py"
+  if [[ -f "${SCRIPT_DIR}/deploy/vercel/api/stats_tracker.py" ]]; then
+    cp "${SCRIPT_DIR}/deploy/vercel/api/stats_tracker.py" "$STATS_SCRIPT"
+  else
+    # Create inline
+    cat > "$STATS_SCRIPT" <<'STATSCRIPT'
+#!/usr/bin/env python3
+import json
+import os
+import subprocess
+USERS_DIR = "/etc/xhttp-users"
+def get_xray_stats():
+    try:
+        result = subprocess.run(['xray', 'api', 'stats', '--server=127.0.0.1:10085'], capture_output=True, text=True, timeout=10)
+        if result.returncode == 0:
+            return json.loads(result.stdout)
+    except:
+        pass
+    return None
+def update_user_stats():
+    if not os.path.exists(USERS_DIR):
+        return
+    stats = get_xray_stats()
+    if not stats:
+        return
+    users = {}
+    for filename in os.listdir(USERS_DIR):
+        if filename.endswith('.json'):
+            filepath = os.path.join(USERS_DIR, filename)
+            with open(filepath) as f:
+                user = json.load(f)
+                users[user['uuid']] = {'data': user, 'filepath': filepath}
+    if 'stat' in stats:
+        for stat in stats['stat']:
+            if 'name' in stat and 'value' in stat:
+                parts = stat['name'].split('>>>')
+                if len(parts) >= 3:
+                    email = parts[0].split('@')[0] if '@' in parts[0] else parts[0]
+                    for uuid, user_info in users.items():
+                        if user_info['data']['name'] == email:
+                            user_info['data']['used_bytes'] += stat['value']
+                            with open(user_info['filepath'], 'w') as f:
+                                json.dump(user_info['data'], f, indent=2)
+                            break
+if __name__ == '__main__':
+    update_user_stats()
+STATSCRIPT
+  fi
+  
+  chmod +x "$STATS_SCRIPT"
+  
+  # Add cron job for stats tracking (every 5 minutes)
+  (crontab -l 2>/dev/null | grep -v "xhttp-stats"; echo "*/5 * * * * /usr/bin/python3 $STATS_SCRIPT >/dev/null 2>&1") | crontab -
+  ok "Stats tracker installed (runs every 5 minutes via cron)"
 
   # Build the client link (same as summary)
   local VERCEL_HOST ENCODED_PATH EXTRA_JSON ENCODED_EXTRA CLIENT_LINK
@@ -2779,6 +3116,133 @@ _show_config() {
     echo -e "  ${C_GRAY}                   (already in the link above)${C_RESET}"
   fi
   echo ""
+  read -rp "  Press Enter to return..." _
+}
+
+_show_users() {
+  _banner
+  echo -e "  ${C_CYAN}── User Management UI ──${C_RESET}"
+  echo ""
+  echo -e "  ${C_WHITE}Access the web UI at:${C_RESET}"
+  echo -e "  ${C_CYAN}http://$(curl -s ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}'):8080${C_RESET}"
+  echo ""
+  echo -e "  ${C_GRAY}The UI shows all users with their data limits and usage.${C_RESET}"
+  echo -e "  ${C_GRAY}You can copy config links and view QR codes for each user.${C_RESET}"
+  echo ""
+  
+  # Check if service is running
+  if systemctl is-active --quiet xhttp-ui 2>/dev/null; then
+    echo -e "  ${C_GREEN}✔ User Management UI service is running${C_RESET}"
+  else
+    echo -e "  ${C_YELLOW}⚠ User Management UI service is not running${C_RESET}"
+    echo -e "  ${C_WHITE}Start it with:${C_RESET} systemctl start xhttp-ui"
+  fi
+  echo ""
+  echo -e "  ${C_CYAN}── Add New User ──${C_RESET}"
+  echo -e "  ${C_WHITE}1${C_RESET}) Add user with custom data limit"
+  echo -e "  ${C_WHITE}2${C_RESET}) List all users"
+  echo -e "  ${C_WHITE}0${C_RESET}) Back"
+  echo ""
+  read -rp "  Choose: " user_choice
+  case "$user_choice" in
+    1) _add_user ;;
+    2) _list_users ;;
+    0) return ;;
+  esac
+}
+
+_add_user() {
+  _banner
+  echo -e "  ${C_CYAN}── Add New User ──${C_RESET}"
+  echo ""
+  read -rp "  User name (e.g., user_ali): " user_name
+  read -rp "  Data limit in GB (0 for unlimited): " limit_gb
+  
+  if [[ -z "$user_name" ]]; then
+    echo -e "  ${C_RED}User name cannot be empty${C_RESET}"
+    read -rp "  Press Enter to return..." _
+    return
+  fi
+  
+  local USERS_DIR="/etc/xhttp-users"
+  mkdir -p "$USERS_DIR"
+  
+  local user_uuid=$(uuidgen | tr '[:upper:]' '[:lower:]')
+  local limit_bytes=$((limit_gb * 1024 * 1024 * 1024))
+  
+  cat > "${USERS_DIR}/${user_name}.json" <<USERCFG
+{
+  "name": "${user_name}",
+  "uuid": "${user_uuid}",
+  "limit_gb": ${limit_gb},
+  "limit_bytes": ${limit_bytes},
+  "used_bytes": 0,
+  "created_at": "$(date -Iseconds)"
+}
+USERCFG
+  chmod 600 "${USERS_DIR}/${user_name}.json"
+  
+  # Add to Xray config
+  local XRAY_CFG="/usr/local/etc/xray/config.json"
+  if [[ -f "$XRAY_CFG" ]]; then
+    # Add new user to clients array
+    python3 <<PYUPDATE
+import json
+with open('$XRAY_CFG', 'r') as f:
+    config = json.load(f)
+if 'inbounds' in config and len(config['inbounds']) > 0:
+    clients = config['inbounds'][0]['settings']['clients']
+    clients.append({
+        'id': '$user_uuid',
+        'flow': '',
+        'email': '${user_name}@xhttp.local'
+    })
+    with open('$XRAY_CFG', 'w') as f:
+        json.dump(config, f, indent=2)
+PYUPDATE
+    systemctl restart xray
+  fi
+  
+  echo -e "  ${C_GREEN}✔ User added successfully${C_RESET}"
+  echo -e "  ${C_WHITE}Name:${C_RESET} ${user_name}"
+  echo -e "  ${C_WHITE}UUID:${C_RESET} ${user_uuid}"
+  echo -e "  ${C_WHITE}Limit:${C_RESET} ${limit_gb} GB"
+  echo ""
+  read -rp "  Press Enter to return..." _
+}
+
+_list_users() {
+  _banner
+  echo -e "  ${C_CYAN}── All Users ──${C_RESET}"
+  echo ""
+  
+  local USERS_DIR="/etc/xhttp-users"
+  if [[ -d "$USERS_DIR" ]]; then
+    for filename in "${USERS_DIR}"/*.json; do
+      if [[ -f "$filename" ]]; then
+        local user_name=$(jq -r '.name' "$filename" 2>/dev/null)
+        local user_uuid=$(jq -r '.uuid' "$filename" 2>/dev/null)
+        local limit_gb=$(jq -r '.limit_gb' "$filename" 2>/dev/null)
+        local used_bytes=$(jq -r '.used_bytes' "$filename" 2>/dev/null)
+        local used_gb=$(echo "scale=2; $used_bytes / 1024 / 1024 / 1024" | bc 2>/dev/null || echo "0")
+        
+        echo -e "  ${C_WHITE}Name:${C_RESET} ${user_name}"
+        echo -e "  ${C_WHITE}UUID:${C_RESET} ${user_uuid}"
+        echo -e "  ${C_WHITE}Limit:${C_RESET} ${limit_gb} GB"
+        echo -e "  ${C_WHITE}Used:${C_RESET} ${used_gb} GB"
+        echo ""
+      fi
+    done
+  fi
+  
+  # Also show admin
+  if [[ -f "/etc/xhttp-installer/info.env" ]]; then
+    local admin_uuid=$(grep '^INBOUND_UUID=' /etc/xhttp-installer/info.env | cut -d= -f2 | tr -d '"')
+    echo -e "  ${C_WHITE}Name:${C_RESET} admin (unlimited)"
+    echo -e "  ${C_WHITE}UUID:${C_RESET} ${admin_uuid}"
+    echo ""
+  fi
+  
   read -rp "  Press Enter to return..." _
 }
 
@@ -2910,22 +3374,24 @@ while true; do
   echo -e "  ${C_CYAN}── Menu ──${C_RESET}"
   echo -e "    ${C_YELLOW}1${C_RESET}) Show client config"
   echo -e "    ${C_YELLOW}2${C_RESET}) Show detailed status"
-  echo -e "    ${C_YELLOW}3${C_RESET}) Restart xray"
-  echo -e "    ${C_YELLOW}4${C_RESET}) View logs"
-  echo -e "    ${C_YELLOW}5${C_RESET}) Renew SSL certificate"
-  echo -e "    ${C_YELLOW}6${C_RESET}) ${C_CYAN}Update / Re-deploy${C_RESET} ${C_GRAY}(keeps existing SSL)${C_RESET}"
-  echo -e "    ${C_YELLOW}7${C_RESET}) ${C_RED}Uninstall${C_RESET}"
+  echo -e "    ${C_YELLOW}3${C_RESET}) ${C_CYAN}User Management UI${C_RESET} ${C_GRAY}(web interface)${C_RESET}"
+  echo -e "    ${C_YELLOW}4${C_RESET}) Restart xray"
+  echo -e "    ${C_YELLOW}5${C_RESET}) View logs"
+  echo -e "    ${C_YELLOW}6${C_RESET}) Renew SSL certificate"
+  echo -e "    ${C_YELLOW}7${C_RESET}) ${C_CYAN}Update / Re-deploy${C_RESET} ${C_GRAY}(keeps existing SSL)${C_RESET}"
+  echo -e "    ${C_YELLOW}8${C_RESET}) ${C_RED}Uninstall${C_RESET}"
   echo -e "    ${C_YELLOW}0${C_RESET}) Exit"
   echo ""
-  read -rp "  Choose [0-7]: " choice
+  read -rp "  Choose [0-8]: " choice
   case "$choice" in
     1) _show_config ;;
     2) _show_status ;;
-    3) _restart_xray ;;
-    4) _view_logs ;;
-    5) _renew_ssl ;;
-    6) _update_script ;;
-    7) _uninstall ;;
+    3) _show_users ;;
+    4) _restart_xray ;;
+    5) _view_logs ;;
+    6) _renew_ssl ;;
+    7) _update_script ;;
+    8) _uninstall ;;
     0) clear; exit 0 ;;
     *) ;;
   esac
